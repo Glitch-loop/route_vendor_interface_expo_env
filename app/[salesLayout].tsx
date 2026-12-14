@@ -461,7 +461,57 @@ const salesLayout = () => {
         if (position !== null) {
           setUserCoordinates(new Coordinates(position.coords.latitude, position.coords.longitude));
         }
+      })
+      .catch((error) => {
+        console.error('[GPS] Background GPS request failed:', error);
+        // Silent fail on background request - will use guaranteed request at transaction time
       });
+  }
+
+  /**
+   * Guarantees coordinates at transaction time with timeout.
+   * Uses cached location if available, otherwise requests fresh coordinates.
+   * @param timeoutMs - Timeout in milliseconds (default 10000ms)
+   * @returns Coordinates or null if timeout/failure
+   */
+  const ensureUserCoordinatesWithTimeout = async (timeoutMs: number = 10000): Promise<Coordinates | null> => {
+    return new Promise((resolve) => {
+      let resolved = false;
+
+      const timeoutHandle = setTimeout(() => {
+        if (!resolved) {
+          resolved = true;
+          console.warn('[GPS] Coordinate request timed out after', timeoutMs, 'ms');
+          resolve(null);
+        }
+      }, timeoutMs);
+
+      getMostAccurateCurrentUserLocation()
+        .then((position) => {
+          if (!resolved) {
+            resolved = true;
+            clearTimeout(timeoutHandle);
+            
+            if (position !== null) {
+              const coords = new Coordinates(position.coords.latitude, position.coords.longitude);
+              setUserCoordinates(coords);
+              console.log('[GPS] Successfully captured coordinates:', coords);
+              resolve(coords);
+            } else {
+              console.warn('[GPS] Permission denied or location unavailable');
+              resolve(null);
+            }
+          }
+        })
+        .catch((error) => {
+          if (!resolved) {
+            resolved = true;
+            clearTimeout(timeoutHandle);
+            console.error('[GPS] Error requesting coordinates:', error);
+            resolve(null);
+          }
+        });
+    });
   }
 
   const setUpHistoricalData = async () => {
@@ -557,11 +607,38 @@ const salesLayout = () => {
         text2: 'Vuelve a cargar la pagina para poder hacer esta operación.'});
         setIsOperationAccepted(false);
     } else {
+      // Guarantee coordinates at transaction time with timeout
+      let transactionCoordinates = userCoordinates; // Use cached coordinates if available
+      
+      if (transactionCoordinates === null) {
+        console.log('[GPS] No cached coordinates available, requesting fresh coordinates...');
+        Toast.show({
+          type: 'info',
+          text1:'Obteniendo ubicación del dispositivo...',
+          text2: 'Por favor espere mientras capturamos su posición'
+        });
+        
+        transactionCoordinates = await ensureUserCoordinatesWithTimeout(10000);
+        
+        if (transactionCoordinates === null) {
+          console.warn('[GPS] Failed to capture coordinates - proceeding without GPS data');
+          Toast.show({
+            type: 'warn',
+            text1:'No se pudo obtener la ubicación',
+            text2: 'La operación continuará sin datos de GPS. Por favor, verifique los permisos de ubicación.'
+          });
+        } else {
+          console.log('[GPS] Successfully captured coordinates at transaction time:', transactionCoordinates);
+        }
+      } else {
+        console.log('[GPS] Using cached coordinates from page load:', transactionCoordinates);
+      }
+
       const visitClientOutOfRouteCommand = di_container.resolve<VisitClientOutOfRouteUseCase>(VisitClientOutOfRouteUseCase);
       let id_day_operation_dependent:string|null = null;
       
       if (is_selling_out_of_route === '1') {
-        const visitedClientOutOfRoute: DayOperationDTO|null = await visitClientOutOfRouteCommand.execute(id_store_param, workDayInformation.id_route_day, userCoordinates);
+        const visitedClientOutOfRoute: DayOperationDTO|null = await visitClientOutOfRouteCommand.execute(id_store_param, workDayInformation.id_route_day, transactionCoordinates);
         if (visitedClientOutOfRoute !== null) {
           const { id_day_operation } = visitedClientOutOfRoute;
           id_day_operation_dependent = id_day_operation;
@@ -584,7 +661,7 @@ const salesLayout = () => {
       const retrieveDayOperationQuery = di_container.resolve<RetrieveDayOperationQuery>(RetrieveDayOperationQuery);
       
       if (id_day_operation_dependent !== null) {
-        await visitWithoutSelling.execute(currentStore.id_store, id_day_operation_dependent, workDayInformation.id_route_day, userCoordinates);
+        await visitWithoutSelling.execute(currentStore.id_store, id_day_operation_dependent, workDayInformation.id_route_day, transactionCoordinates);
         const newDayOperationsList = await retrieveDayOperationQuery.execute();
         
         dispatch(setDayOperations(newDayOperationsList));
@@ -669,9 +746,36 @@ const salesLayout = () => {
     });
     
     try {
+      // Guarantee coordinates at transaction time with timeout
+      let transactionCoordinates = userCoordinates; // Use cached coordinates if available
+      
+      if (transactionCoordinates === null) {
+        console.log('[GPS] No cached coordinates available, requesting fresh coordinates...');
+        Toast.show({
+          type: 'info',
+          text1:'Obteniendo ubicación del dispositivo...',
+          text2: 'Por favor espere mientras capturamos su posición'
+        });
+        
+        transactionCoordinates = await ensureUserCoordinatesWithTimeout(10000);
+        
+        if (transactionCoordinates === null) {
+          console.warn('[GPS] Failed to capture coordinates - proceeding without GPS data');
+          Toast.show({
+            type: 'warn',
+            text1:'No se pudo obtener la ubicación',
+            text2: 'La venta continuará sin datos de GPS. Por favor, verifique los permisos de ubicación.'
+          });
+        } else {
+          console.log('[GPS] Successfully captured coordinates at transaction time:', transactionCoordinates);
+        }
+      } else {
+        console.log('[GPS] Using cached coordinates from page load:', transactionCoordinates);
+      }
+
       let id_day_operation_dependent: string|null = null;
       if (is_selling_out_of_route === '1') {
-        const visitedClientOutOfRoute: DayOperationDTO|null = await visitClientOutOfRouteCommand.execute(id_store_param, workDayInformation.id_route_day, userCoordinates);
+        const visitedClientOutOfRoute: DayOperationDTO|null = await visitClientOutOfRouteCommand.execute(id_store_param, workDayInformation.id_route_day, transactionCoordinates);
         if (visitedClientOutOfRoute !== null) {
           const { id_day_operation } = visitedClientOutOfRoute;
           id_day_operation_dependent = id_day_operation;
@@ -699,14 +803,14 @@ const salesLayout = () => {
         id_store_param,
         id_day_operation_dependent,
         userSessionReduxState.id_vendor,
-        userCoordinates
+        transactionCoordinates
       );
       
       setNewRouteTransaction(newRouteTransaction);
       
       const { id_route_transaction } = newRouteTransaction;
 
-      const resultOfConfirmation = await confirmClientProscpectAsClient.execute(id_store_param, id_route_transaction, productSale, userCoordinates);
+      const resultOfConfirmation = await confirmClientProscpectAsClient.execute(id_store_param, id_route_transaction, productSale, transactionCoordinates);
       if (resultOfConfirmation === true) {
         Toast.show({
           type: 'info',
