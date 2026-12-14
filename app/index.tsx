@@ -70,7 +70,7 @@ async function localDatabaseInitialization() {
   try {
     // console.log("Dropping database")
     // await sqliteDatabaseService.dropDatabase();
-    // console.log("Creating database")
+    console.log("Creating database")
     await sqliteDatabaseService.createDatabase();
   } catch (error) {
     // console.log("Error during database initialization: ", error);

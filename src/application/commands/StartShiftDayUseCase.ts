@@ -185,8 +185,9 @@ export default class StartWorkDayUseCase {
     const newDayOperations = dayOperationAggregate.getDayOperations();
 
     // 🚀 REMOTE RETRIEVAL (PARALLEL): Fetch all store transaction histories concurrently
-    const transactionPromises = orderedStores.map((store) =>
-      this.remoteRouteTransactionRepo.listRouteTransactionByStore(store.id_store)
+    const storesForRetrievingTransactions: Set<string> = new Set<string>(orderedStores.map((store) => store.id_store));
+    const transactionPromises = [...storesForRetrievingTransactions].map((id_store) =>
+      this.remoteRouteTransactionRepo.listRouteTransactionByStore(id_store)
     );
     const storeTransactionsResults = await Promise.all(transactionPromises);
     const historicRouteTransactions: RouteTransaction[] = storeTransactionsResults.flat();

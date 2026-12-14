@@ -314,7 +314,7 @@ const inventoryOperationLayout = () => {
         text2: 'Asegurate de tener conexión a internet o intenta usar datos.',
       });
       dispatch(setTemporalInventoryOperationDescription(inventoryOperationMovements));
-      router.replace('/selectionRouteOperationLayout');
+      router.replace(`/selectionInventoryOperationMethodLayout?inventory_operation_type=${DAY_OPERATIONS.start_shift_inventory}`);
       return;
     }
 
@@ -705,6 +705,7 @@ const inventoryOperationLayout = () => {
         
         router.replace('/routeOperationMenuLayout');
       } catch (error) {
+        console.log(error)
         Toast.show({
           type: 'error',
           text1: 'Ha habido un error durante el registro del inventario inicial.',

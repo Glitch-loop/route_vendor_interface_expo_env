@@ -138,7 +138,7 @@ const routeSelectionLayout = () => {
       route_day_by_day: null,
     }));
 
-    router.push('/selectionRouteOperationLayout');
+    router.push(`/selectionInventoryOperationMethodLayout?inventory_operation_type=${DAY_OPERATIONS.start_shift_inventory}`);
   };
 
 

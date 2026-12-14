@@ -22,39 +22,39 @@ interface RetrieveLocationsByIdsRequestInterface {
 }
 
 interface LocationStoreResponseInterface {
-    id_location: string;
-    street: string;
-    ext_number: string | null;
-    colony: string;
-    postal_code: string;
-    address_reference: string | null;
-    location_name: string;
-    latitude: string;
-    longitude: string;
-    id_creator: string;
-    id_client: string;
-    status_location: number;
-    id_location_type: string;
-    created_at: string;
-    updated_at: string;
-    notes: any[];
+  id_location: string;
+  street: string;
+  ext_number: string | null;
+  colony: string;
+  postal_code: string;
+  address_reference: string | null;
+  location_name: string;
+  latitude: string;
+  longitude: string;
+  id_creator: string;
+  id_client: string;
+  status_location: number;
+  id_location_type: string;
+  created_at: string;
+  updated_at: string;
+  notes: any[];
 }
 
 interface LocationStoreRequestInterface {
-    id_location: string;
-    street: string;
-    ext_number: string;
-    colony: string;
-    postal_code: string;
-    address_reference: string | undefined;
-    location_name: string;
-    latitude: string;
-    longitude: string;
-    id_creator: string;
-    id_client: string | undefined;
-    id_location_type: string;
-    created_at: string;
-    updated_at: string;
+  id_location: string;
+  street: string;
+  ext_number: string;
+  colony: string;
+  postal_code: string;
+  address_reference: string | undefined;
+  location_name: string;
+  latitude: string;
+  longitude: string;
+  id_creator: string;
+  id_client: string | undefined;
+  id_location_type: string;
+  created_at: string;
+  updated_at: string;
 }
 
 

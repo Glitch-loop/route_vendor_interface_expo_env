@@ -61,7 +61,8 @@ export class SQLiteRouteTransactionRepository implements RouteTransactionReposit
       payment_method,
       transaction_description,
     } = route_transaction;
-
+    
+    // console.log("Inserting ID ROUTE TRANSACTION: ", id_route_transaction)
     const insertQuery = is_synced
       ? `INSERT INTO ${EMBEDDED_TABLES.ROUTE_TRANSACTIONS} (
           id_route_transaction, date, state, cash_received, latitude, longitude,
@@ -87,7 +88,12 @@ export class SQLiteRouteTransactionRepository implements RouteTransactionReposit
           payment_method,
           id_store,
         ]);
-      } finally {
+      } catch (error) {
+        console.error("Inserting route transaction: ", error)
+        console.error("Transaction in error: ", id_route_transaction)
+        console.log("Item: ", route_transaction)
+      }
+      finally {
         await stmtMain.finalizeAsync();
       }
 
@@ -118,6 +124,7 @@ export class SQLiteRouteTransactionRepository implements RouteTransactionReposit
         }
       }
     } catch (error) {
+      console.error("Route transaction inserting: ", error)
       throw new Error('Failed to insert route transaction', { cause: error });
     }
   }
