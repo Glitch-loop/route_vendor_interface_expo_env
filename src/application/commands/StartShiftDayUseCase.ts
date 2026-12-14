@@ -174,12 +174,32 @@ export default class StartWorkDayUseCase {
       (a, b) => a.position_in_route - b.position_in_route
     );
 
+    const storeMap: Map<string, Store> = new Map<string, Store>();
+
+    allStores.forEach((store) => {
+      const { id_store } = store;
+      storeMap.set(id_store, store);
+    })
+
     for (const store of orderedStores) {
+      const { id_store } = store;
+      const storeInformation = storeMap.get(id_store);
+      let lat: string | undefined = undefined;
+      let lng: string | undefined = undefined;
+
+      if (storeInformation) {
+        const { latitude, longitude } = storeInformation;
+        lat = latitude;
+        lng = longitude
+      }
+
       dayOperationAggregate.registerAttendTodaysClient(
         this.idService.generateID(),
         store.id_store,
         id_route_day,
-        new Date(this.dateService.getCurrentTimestamp())
+        new Date(this.dateService.getCurrentTimestamp()),
+        lat,
+        lng,
       );
     }
     const newDayOperations = dayOperationAggregate.getDayOperations();

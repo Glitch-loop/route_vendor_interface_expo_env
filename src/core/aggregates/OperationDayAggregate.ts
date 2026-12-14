@@ -18,7 +18,14 @@ export class OperationDayAggregate {
     }
   }
 
-  registerAttendTodaysClient(idDayOperation: string, idClient: string, idRouteDay: string, createdAt: Date): void {
+  registerAttendTodaysClient(
+    idDayOperation: string, 
+    idClient: string, 
+    idRouteDay: string, 
+    createdAt: Date,
+    latitude: string|undefined, 
+    longitude: string|undefined,
+  ): void {
     /*
       Business rule for route client attention:
         - This operation day is used to register all the clients the user must visit. These clients althogheter compose the route day.

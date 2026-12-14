@@ -118,14 +118,13 @@ const TableProduct = ({
       It depends on the product inventory and not in the product perse.
     */
 
-    const onSelectAnItem = (selectedItem:ProductInventoryDTO&ProductDTO) => {
-      //Avoiding duplicates
+    const onSelectAnItem = async (selectedItem:ProductInventoryDTO&ProductDTO) => {
       const foundItem:RouteTransactionDescriptionDTO|undefined = commitedProducts.find(product => {
         return product.id_product_inventory === selectedItem.id_product_inventory;
       });
 
       if (foundItem === undefined) {
-        setCommitedProduct(
+        await setCommitedProduct(
           [...commitedProducts], 
           {...selectedItem},
           1 // Default amount when adding a new product
@@ -133,7 +132,7 @@ const TableProduct = ({
       }
     };
 
-    const handleOnChangeAmount = (changedItem:RouteTransactionDescriptionDTO, newAmount:number) => {
+    const handleOnChangeAmount = async (changedItem:RouteTransactionDescriptionDTO, newAmount:number) => {
       if (newAmount <= 0) return;
       
       const { id_product_inventory } = changedItem;
@@ -142,17 +141,16 @@ const TableProduct = ({
 
       const productDetails = catalogMap.get(id_product_inventory)!;
 
-
-      setCommitedProduct(
+      await setCommitedProduct(
         [ ...commitedProducts ],
         { ...productDetails },
         newAmount   
       );
     };
 
-    const handleOnDelteItem = (deleteItem:RouteTransactionDescriptionDTO) => {
+    const handleOnDelteItem = async (deleteItem:RouteTransactionDescriptionDTO) => {
       const updatedCommitedProducts = commitedProducts.filter(product => product.id_product_inventory !== deleteItem.id_product_inventory);
-      setCommitedProduct(updatedCommitedProducts, null, 0);
+      await setCommitedProduct(updatedCommitedProducts, null, 0);
     };
 
   return (

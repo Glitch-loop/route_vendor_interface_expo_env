@@ -42,8 +42,8 @@ const AutomatedCorrectionNumberInput = ({
       }
     }
     setInputValue(input);
-
-    setTimeout(() => { onChangeAmount(resultInput); }, 100);
+    // Call handler immediately without setTimeout to ensure current state is used
+    onChangeAmount(resultInput);
   };
 
   const handleOnLeaveInput = () => {

@@ -38,25 +38,25 @@ const CardProduct = ({
     },[amount, inputValue]);
 
   // Handlers
-  const handlerManualTextChange = (input:number) => {
-    onChangeAmount(item, input);
+  const handlerManualTextChange = async (input:number) => {
+    await onChangeAmount(item, input);
   };
 
-  const handleOnMinusOne = () => {
+  const handleOnMinusOne = async () => {
     let newValue = item.amount - 1;
     if  (newValue >= 0) {
-      onChangeAmount(item, item.amount - 1);
+      await onChangeAmount(item, item.amount - 1);
       setInputValue((item.amount - 1).toString());
     }
   };
 
-  const handleOnPlusOne = () => {
-    onChangeAmount(item, item.amount + 1);
+  const handleOnPlusOne = async () => {
+    await onChangeAmount(item, item.amount + 1);
     setInputValue((item.amount + 1).toString());
   };
 
-  const handleOnDeleteItem = () => {
-    onDeleteItem(item);
+  const handleOnDeleteItem = async () => {
+    await onDeleteItem(item);
   };
 
   return (

@@ -218,6 +218,7 @@ const salesLayout = () => {
   // Products
   const [productInventoryMap, setProductInventoryMap] = useState<Map<string, ProductInventoryDTO&ProductDTO> | undefined>(undefined); //<id_product_inventory, ProductInventoryDTO&ProductDTO>
   const [productClassMap, setProductClassMap] = useState<Map<string, ProductClass>>(new Map<string, ProductClass>()); // <id product, Product class>
+  const [originalTransactionAmounts, setOriginalTransactionAmounts] = useState<Map<string, number>>(new Map()); // Track original amounts for edited transactions
   
   // Stores
   const [currentStore, setCurrentStore] = useState<StoreDTO | null>(null);
@@ -284,6 +285,41 @@ const salesLayout = () => {
   }, [])
 
   // -- Auxiliar functions --
+  
+  /**
+   * Fetches current inventory from SQLite and returns a fresh map.
+   * This ensures validation always uses the most up-to-date stock.
+   */
+  const getFreshInventoryMap = async (): Promise<Map<string, ProductInventoryDTO>> => {
+    const retrieveCurrentShiftInventory = di_container.resolve<RetrieveCurrentShiftInventoryQuery>(RetrieveCurrentShiftInventoryQuery);
+    const currentProductInventory = await retrieveCurrentShiftInventory.execute();
+    return createMapProductInventoryWithProduct(currentProductInventory, availableProducts || []);
+  };
+
+  /**
+   * Performs validation with current inventory and adjusted amounts for edited transactions.
+   * When editing, adds back the original amounts that were subtracted from inventory.
+   */
+  const validateProductWithCurrentInventory = async (
+    productsToCommit: RouteTransactionDescriptionDTO[],
+    productSharingInventory: RouteTransactionDescriptionDTO[]
+  ): Promise<RouteTransactionDescriptionDTO[]> => {
+    const freshInventoryMap = await getFreshInventoryMap();
+    
+    // If editing an existing transaction, adjust inventory by adding back original amounts
+    if (originalTransactionAmounts.size > 0) {
+      for (const [idProductInventory, originalAmount] of originalTransactionAmounts) {
+        if (freshInventoryMap.has(idProductInventory)) {
+          const product = freshInventoryMap.get(idProductInventory)!;
+          product.stock = (product.stock || 0) + originalAmount;
+          freshInventoryMap.set(idProductInventory, product);
+        }
+      }
+    }
+    
+    return productCommitedValidation(freshInventoryMap, productsToCommit, productSharingInventory);
+  };
+
   const setpUpSalesLayout = async () => {
     let devolutionMovements:RouteTransactionDescriptionDTO[] = [];
     let repositionMovements:RouteTransactionDescriptionDTO[] = [];
@@ -292,6 +328,7 @@ const salesLayout = () => {
     let idClient: string|undefined = undefined;
     let idRouteDay: string|undefined = undefined;
     const productClassMap: Map<string, ProductClass> = new Map<string, ProductClass>();
+    const originalAmounts: Map<string, number> = new Map();
 
     // Retrieving information needed for the set up process
     if(workDayInformation !== null) {
@@ -345,6 +382,13 @@ const salesLayout = () => {
           repositionMovements = getRouteTransactionDescriptionsFromRouteTransactionOfParticularType(transaction_description, DAY_OPERATIONS.product_reposition);
           saleMovements       = getRouteTransactionDescriptionsFromRouteTransactionOfParticularType(transaction_description, DAY_OPERATIONS.sales);
           
+          // Track original amounts for inventory adjustment when editing
+          for (const movement of [...repositionMovements, ...saleMovements]) {
+            const { id_product_inventory, amount } = movement;
+            const existing = originalAmounts.get(id_product_inventory) || 0;
+            originalAmounts.set(id_product_inventory, existing + amount);
+          }
+          
           dispatch(setRouteTransactionDescription(routeTransaction.transaction_description));
         } else { /* Do nothing: Route transaction doesn't have any movement. */}
       } else { // Start transaction from redux state
@@ -355,6 +399,8 @@ const salesLayout = () => {
           saleMovements       = getRouteTransactionDescriptionsFromRouteTransactionOfParticularType([...routeTransactionDescriptionTempReduxState], DAY_OPERATIONS.sales);
         } else { /* Do nothing: There was not a previous route transaction movement. */ }
       }
+      
+      setOriginalTransactionAmounts(originalAmounts);
 
       setProductDevolution(
         getPricesForStartedRouteTransaction(
@@ -824,7 +870,7 @@ const salesLayout = () => {
     Handler that cares the outflow of product.
     It is not possible to sell product that you don't have
   */
-  const handleSetProductReposition = (productsToCommit: RouteTransactionDescriptionDTO[], item: ProductDTO&ProductInventoryDTO|null, amountToSet: number) => {
+  const handleSetProductReposition = async (productsToCommit: RouteTransactionDescriptionDTO[], item: ProductDTO&ProductInventoryDTO|null, amountToSet: number) => {
     if (productDevolution.length === 0)  {
       Toast.show({
         type: 'error',
@@ -833,131 +879,100 @@ const salesLayout = () => {
       return;
     }
     
-    if (productInventoryMap !== undefined) {
-      if (item === null) {
-        setProductReposition(
-          productCommitedValidation(
-            productInventoryMap, 
-            productsToCommit,
-            mergeProductToCommitFromDifferentContext(productSale, productSample)
-          ));
-      } else {
-        const { id_product, id_product_inventory, cost } = item;
-        const price_at_moment:number = getPriceForAProduct(item, currentStore);
-        const newRouteTransactionDescription:RouteTransactionDescriptionDTO = {
+    if (item === null) {
+      setProductReposition(
+        await validateProductWithCurrentInventory(
+          productsToCommit,
+          mergeProductToCommitFromDifferentContext(productSale, productSample)
+        ));
+    } else {
+      const { id_product, id_product_inventory, cost } = item;
+      const price_at_moment:number = getPriceForAProduct(item, currentStore);
+      const newRouteTransactionDescription:RouteTransactionDescriptionDTO = {
+        id_route_transaction_description: '',
+        price_at_moment: price_at_moment,
+        cost_at_moment: cost,
+        amount: amountToSet,
+        created_at: new Date(),
+        id_transaction_operation_type: DAY_OPERATIONS.product_reposition,
+        id_product: id_product,
+        id_route_transaction: '',
+        id_product_inventory: id_product_inventory,
+      };
+
+      setProductReposition(
+        await validateProductWithCurrentInventory(
+          pushProductToCommitList(productsToCommit, newRouteTransactionDescription), 
+          mergeProductToCommitFromDifferentContext(productSale, productSample)
+        )
+      );
+    }
+  };
+
+  const handleSetSampleProduct = async (productsToCommit: RouteTransactionDescriptionDTO[], item: ProductDTO&ProductInventoryDTO|null, amountToSet: number) => {
+    if (item === null) {
+      setProductSample(
+        await validateProductWithCurrentInventory(
+          productsToCommit, 
+          mergeProductToCommitFromDifferentContext(productSale, productReposition)
+        ));
+    } else {
+      /*
+        Business rule: 
+        Samples are not charged to the client. 
+        
+        The reason is that this is method to let the client to test the product in his store with out incurring 
+        in an expense.
+      */
+      const { id_product, id_product_inventory, cost } = item;
+      const price_at_moment:number = 0;
+      const newRouteTransactionDescription:RouteTransactionDescriptionDTO = {
           id_route_transaction_description: '',
           price_at_moment: price_at_moment,
           cost_at_moment: cost,
           amount: amountToSet,
           created_at: new Date(),
-          id_transaction_operation_type: DAY_OPERATIONS.product_reposition,
+          id_transaction_operation_type: DAY_OPERATIONS.sample,
+          id_product: id_product,
+          id_route_transaction: '',
+          id_product_inventory: id_product_inventory,
+      };
+
+      setProductSample(
+        await validateProductWithCurrentInventory(
+          pushProductToCommitList(productsToCommit, newRouteTransactionDescription), 
+          mergeProductToCommitFromDifferentContext(productSale, productReposition)
+        ));
+    }
+  };
+
+  const handleSetSaleProduct = async (productsToCommit: RouteTransactionDescriptionDTO[], item: ProductDTO&ProductInventoryDTO|null, amountToSet: number) => {    
+    if (item === null) {
+      setProductSale(
+        await validateProductWithCurrentInventory(
+          productsToCommit, 
+          mergeProductToCommitFromDifferentContext(productSample, productReposition)
+        ));
+    } else {
+      const { id_product, id_product_inventory, cost, product_name } = item;
+      const price_at_moment:number = getPriceForAProduct(item, currentStore);
+      const newRouteTransactionDescription:RouteTransactionDescriptionDTO = {
+          id_route_transaction_description: '',
+          price_at_moment: price_at_moment,
+          cost_at_moment: cost,
+          amount: amountToSet,
+          created_at: new Date(),
+          id_transaction_operation_type: DAY_OPERATIONS.sales,
           id_product: id_product,
           id_route_transaction: '',
           id_product_inventory: id_product_inventory,
         };
 
-        setProductReposition(
-          productCommitedValidation(
-            productInventoryMap, 
-            pushProductToCommitList(productsToCommit, newRouteTransactionDescription), 
-            mergeProductToCommitFromDifferentContext(productSale, productSample)
-          )
-        );
-      }
-    }
-    // TODO: Validate if there will be necessary to provide feedback to the user about the product reposition.
-    // if (validatingIfRepositionIsValid(productsToCommit, productDevolution, productReposition)) {
-    //   setProductReposition(
-    //     productCommitedValidation(productInventoryMap, productsToCommit, productSale));
-    // } else {
-    //   if (productDevolution.length > 0) {
-    //     // Toast.show({type: 'error', text1: "Propuesta de cambio imposible.", 
-    //     //   text2: "No es posible excederte mas del valor de la reposición (solo se excedera si el valor unitario del producto es mayor)."});
-    //     Toast.show({type: 'error', text1: "Propuesta de cambio imposible.", 
-    //       text2: "El numero de 'bolsitas a reponer' tiene que ser igual o menor a las 'bolsitas de la merma'."});
-    //     setProductReposition(productReposition)
-    //   } else {
-    //     Toast.show({
-    //       type: 'error', 
-    //       text1: "No se puede agregar una cambio de producto si no existe devolución", 
-    //       text2: "No puedes agregar una reposición de producto ya que no existe devolución"});
-    //   }
-    // }
-  };
-
-  const handleSetSampleProduct = (productsToCommit: RouteTransactionDescriptionDTO[], item: ProductDTO&ProductInventoryDTO|null, amountToSet: number) => {
-    if (productInventoryMap !== undefined) {
-      if (item === null) {
-        setProductSample(
-          productCommitedValidation(
-            productInventoryMap, 
-            productsToCommit, 
-            mergeProductToCommitFromDifferentContext(productSale, productReposition)
-          ));
-      } else {
-        /*
-          Business rule: 
-          Samples are not charged to the client. 
-          
-          The reason is that this is method to let the client to test the product in his store with out incurring 
-          in an expense.
-        */
-        const { id_product, id_product_inventory, cost } = item;
-        const price_at_moment:number = 0;
-        // Creating movement with the new amount.
-        const newRouteTransactionDescription:RouteTransactionDescriptionDTO = {
-            id_route_transaction_description: '',
-            price_at_moment: price_at_moment,
-            cost_at_moment: cost,
-            amount: amountToSet,
-            created_at: new Date(),
-            id_transaction_operation_type: DAY_OPERATIONS.sample,
-            id_product: id_product,
-            id_route_transaction: '',
-            id_product_inventory: id_product_inventory,
-        };
-
-        setProductSample(
-          productCommitedValidation(
-            productInventoryMap, 
-            pushProductToCommitList(productsToCommit, newRouteTransactionDescription), 
-            mergeProductToCommitFromDifferentContext(productSale, productReposition)
-          ));
-      }
-    }
-  };
-
-  const handleSetSaleProduct = (productsToCommit: RouteTransactionDescriptionDTO[], item: ProductDTO&ProductInventoryDTO|null, amountToSet: number) => {    
-    if (productInventoryMap !== undefined) {
-      if (item === null) {
         setProductSale(
-          productCommitedValidation(
-            productInventoryMap, 
-            productsToCommit, 
-            mergeProductToCommitFromDifferentContext(productSample, productReposition)
-          ));
-      } else {
-        const { id_product, id_product_inventory, cost, product_name } = item;
-        const price_at_moment:number = getPriceForAProduct(item, currentStore);
-        const newRouteTransactionDescription:RouteTransactionDescriptionDTO = {
-            id_route_transaction_description: '',
-            price_at_moment: price_at_moment,
-            cost_at_moment: cost,
-            amount: amountToSet,
-            created_at: new Date(),
-            id_transaction_operation_type: DAY_OPERATIONS.sales,
-            id_product: id_product,
-            id_route_transaction: '',
-            id_product_inventory: id_product_inventory,
-        };
-
-        setProductSale(
-          productCommitedValidation(
-            productInventoryMap, 
+          await validateProductWithCurrentInventory(
             pushProductToCommitList(productsToCommit, newRouteTransactionDescription), 
             mergeProductToCommitFromDifferentContext(productSample, productReposition)
           ));
-      }
     }
   };
 
