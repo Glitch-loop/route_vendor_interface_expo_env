@@ -144,16 +144,13 @@ export default class DataReplicationService {
       // Stores
       const pendingStores = await this.syncStoreRepo.listPendingStoreToSync();
       const storesToSync = pendingStores.map((store) => this.mapperLocalServerModel.toServerModel(store));
-      console.log(`Pending stores to sync: ${pendingStores.length}`);
 
       if (pendingStores.length > 0) {
-        console.log("PENDING STORES TO BE SYNCED")
-        console.log(storesToSync)
+
         await this.serverStoreRepo.upsertStores(storesToSync);
         await this.syncStoreRepo.markStoreAsSynced(pendingStores.map(s => s.id_store));
       }
 
-      console.log("Phase 1 finishing: ", true)
       return true;
     } catch (error) {
       console.error("Phase 1 error: ", error);
