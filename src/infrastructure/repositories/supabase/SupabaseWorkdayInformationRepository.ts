@@ -24,7 +24,7 @@ export class SupabaseWorkdayInformationRepository implements SyncServerWorkdayIn
         return this.dataSource.getClient();
     }
 
-    async upsertWorkdayInformations(informations: (WorkDayInformationModel & UserModel)[], ): Promise<void> {
+    async upsertWorkdayInformations(informations: (WorkDayInformationModel & UserModel)[]): Promise<void> {
         if (!informations || informations.length === 0) return;
         try {
             console.log("Information to upsert: ", informations)
@@ -34,7 +34,6 @@ export class SupabaseWorkdayInformationRepository implements SyncServerWorkdayIn
                 finish_date: info.finish_date,
                 start_petty_cash: info.start_petty_cash,
                 final_petty_cash: info.final_petty_cash,
-                id_route: info.id_route,
                 id_route_day: info.id_route_day,
                 id_vendor: info.id_vendor,
                 id_commission: null, // Business rule: This field is assigned by the manager's system

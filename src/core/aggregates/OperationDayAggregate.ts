@@ -42,8 +42,8 @@ export class OperationDayAggregate {
       DAY_OPERATIONS.route_client_attention,
       createdAt,
       null,
-      undefined,
-      undefined
+      latitude,
+      longitude
     );
 
     this.dayOperations.push(newDayOperation);

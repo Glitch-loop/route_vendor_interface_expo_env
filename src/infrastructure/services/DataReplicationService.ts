@@ -96,12 +96,49 @@ export default class DataReplicationService {
       // Workdays 
       const pendingWorkDays = await this.syncWorkdayInfoRepo.listPendingWorkdayInformationToSync();
       console.log(`Pending starting work days to sync: ${pendingWorkDays.length}`);
-
+      console.log("Work days to sync: ", pendingWorkDays)
       if (pendingWorkDays.length > 0) {
+        const idWorkDays: string[] = pendingWorkDays.map((workDay) => workDay.id_work_day);
+        
+
+        /*
+          Solving synchronization error case.
+          This problem happens when the day is finished and the work day never was synchronized.
+
+          A work day is open when finish_date and final_petty_cash is set as null (because this
+          fields are captured at moment of finishing a day), so when there is connectivity problems
+          and the workday is not created at the beginning of the day, if the user ends the day 
+          (makes the final inventory) and synchronize with the database the algorithm detects that
+          the day is finished, ending up that the algorithm will never insert the workday.
+        
+        */
+        const workDaysFromDatabase = await this.serverWorkdayRepo.retrieveWorkDay(idWorkDays);
+        console.log("work days in database: ", workDaysFromDatabase)
+        
+        const workDaySet: Set<string> 
+          = new Set<string>(workDaysFromDatabase.map((workdays) => { return workdays.id_work_day }));
         const startWorkDays = pendingWorkDays
-          .filter((workDay) => { return workDay.finish_date === null && workDay.final_petty_cash === null; });
-        await this.serverWorkdayRepo.upsertWorkdayInformations(startWorkDays);
-        await this.syncWorkdayInfoRepo.markWorkdayInformationAsSynced(startWorkDays.map(w => w.id_work_day));
+          .filter((workDay) => { return !workDaySet.has(workDay.id_work_day)});
+
+        await this.serverWorkdayRepo.upsertWorkdayInformations(startWorkDays, true);
+        /*
+          According with the design, the user must mark the work day information for indicating it was 
+          correctly syncronized.
+
+          If there is not errors at moment of starting a new day it will work fine, but if the process fails
+          and the information is synced all at once at the end of the day (when work day informaton indictes 
+          it has been closed), then this phase will work correctly (marking the day record as sycned) and 
+          in the phase 4 will not get anything to synchronize.
+          
+          For the current day there won't be errors, there will not be until the next day when the error 
+          will rise.
+
+          Purpose of solving:
+           - Unmarking the record to letting know the phase 4 must close the work day.
+           - Rely on the backend enterely. 
+        
+        */
+        // await this.syncWorkdayInfoRepo.markWorkdayInformationAsSynced(startWorkDays.map(w => w.id_work_day));
       }
 
       // Stores
@@ -180,8 +217,6 @@ export default class DataReplicationService {
 
       const dayOperationsToSync = pendingDayOperations.map((operation) => this.mapperLocalServerModel.toServerModel(operation));
 
-      console.log(`Pending day operations to sync: ${pendingDayOperations.length}`);
-
       if (pendingDayOperations.length > 0) {
         if(currnetWorkDay === undefined) throw new Error("It doesn't exist a workday for replicate the information");
         await this.serverDayOperationRepo.upsertDayOperations(currnetWorkDay.id_work_day, dayOperationsToSync);
@@ -199,13 +234,10 @@ export default class DataReplicationService {
     try {
       const pendingWorkDays = await this.syncWorkdayInfoRepo.listPendingWorkdayInformationToSync();
       
-      console.log(`Pending finishing work days to sync: ${pendingWorkDays.length}`);
-
       if (pendingWorkDays.length > 0) {
         const endWorkDays = pendingWorkDays
           .filter((workDay) => { return workDay.finish_date !== null && workDay.final_petty_cash !== null; });
-        await this.serverWorkdayRepo.upsertWorkdayInformations(endWorkDays);
-        console.log("End work days: ", endWorkDays.map(w => w.id_work_day))
+        await this.serverWorkdayRepo.upsertWorkdayInformations(endWorkDays, false);
         await this.syncWorkdayInfoRepo.markWorkdayInformationAsSynced(endWorkDays.map(w => w.id_work_day));
       }
 
